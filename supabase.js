@@ -337,10 +337,34 @@ function refundLogFromDb(r) {
 
 // ── Generic DB helpers ────────────────────────────────────────
 
+// Supabase returns at most 1000 rows per request (the project's "max rows" setting). Reading the table in a single
+// request therefore silently drops everything after row 1000 - i.e. the NEWEST entries. So read it page by page.
+let _loadWarned = false;
 async function dbGetAll(table, fromDb) {
-  const { data, error } = await _sb.from(table).select("*").order("created_at", { ascending: true });
-  if (error) { console.error("dbGetAll", table, error); return []; }
-  return (data || []).map(fromDb);
+  const PAGE = 1000, MAX_PAGES = 500;
+  const all = [];
+  let from = 0;
+  for (let p = 0; p < MAX_PAGES; p++) {
+    let res = await _sb.from(table).select("*")
+      .order("created_at", { ascending: true }).order("id", { ascending: true })   // id breaks ties so pages never overlap
+      .range(from, from + PAGE - 1);
+    if (res.error) res = await _sb.from(table).select("*")                            // one retry (network blip)
+      .order("created_at", { ascending: true }).order("id", { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (res.error) {
+      console.error("dbGetAll", table, res.error);
+      if (!_loadWarned) {
+        _loadWarned = true;
+        alert("Warning: some data could not be loaded from the database (" + table + ").\nTotals and reports may be incomplete.\nPlease refresh the page. If it keeps happening, tell the administrator.\n\nDetails: " + (res.error.message || res.error));
+      }
+      break;
+    }
+    const rows = res.data || [];
+    if (!rows.length) break;
+    all.push(...rows);
+    from += rows.length;            // not "+= PAGE": the server may return fewer rows than asked for
+  }
+  return all.map(fromDb);
 }
 
 async function dbUpsert(table, row, toDb) {
