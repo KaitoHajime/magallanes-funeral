@@ -377,8 +377,21 @@ async function dbUpsert(table, row, toDb) {
   const payload = toDb(row);
   if (!payload.id) delete payload.id;
   const { data, error } = await _sb.from(table).upsert(payload, { onConflict: "id" }).select().single();
-  if (error) { console.error("dbUpsert", table, error); return null; }
+  if (error) { console.error("dbUpsert", table, error); warnSaveFailed(table, error); return null; }
   return data;
+}
+
+// A failed save must never be silent: the entry would look saved on screen and vanish at the next refresh.
+const _saveWarnAt = {};
+function warnSaveFailed(table, error) {
+  const r = window.MF_ROLE;
+  if (r !== "admin" && r !== "encoder") return;            // view-only accounts never save on purpose
+  const now = Date.now();
+  if (_saveWarnAt[table] && now - _saveWarnAt[table] < 15000) return;   // one message per table per 15 seconds
+  _saveWarnAt[table] = now;
+  alert("WARNING: the last change to \"" + table + "\" was NOT saved to the database.\n\n" +
+        "Reason: " + ((error && error.message) || error) + "\n\n" +
+        "Please do not rely on what is on the screen. Take a screenshot of this message and send it to the administrator.");
 }
 
 async function dbDelete(table, id) {

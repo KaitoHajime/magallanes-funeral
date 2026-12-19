@@ -1207,7 +1207,8 @@ function fmtMoney(n) {
         discount, lastPayment: "—"
       };
       DB.saveContract(newRow).then(saved => {
-        if (saved) newRow.id = saved.id;
+        if (!saved) return;   // save failed: DB already showed the reason; do not pretend the contract exists
+        newRow.id = saved.id;
         contractsStore.push(newRow);
         closeModal();
         renderContracts();
