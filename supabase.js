@@ -352,6 +352,12 @@ async function dbGetAll(table, fromDb) {
       .order("created_at", { ascending: true }).order("id", { ascending: true })
       .range(from, from + PAGE - 1);
     if (res.error) {
+      const msg = String(res.error.message || "");
+      // A table that was never created (e.g. refund_log) is not a data-loading problem: treat it as empty, quietly.
+      if (res.error.code === "PGRST205" || res.error.code === "42P01" || /could not find the table|does not exist/i.test(msg)) {
+        console.warn("dbGetAll: table not found, treating as empty:", table);
+        break;
+      }
       console.error("dbGetAll", table, res.error);
       if (!_loadWarned) {
         _loadWarned = true;
